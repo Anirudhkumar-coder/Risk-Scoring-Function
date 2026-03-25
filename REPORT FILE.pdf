@@ -1,0 +1,35 @@
+# predict.py
+import pandas as pd
+import joblib
+import numpy as np
+
+pipe = joblib.load('models/fused_model.pkl')
+mms = joblib.load('models/zone_scaler.pkl')
+
+# Example new sample
+sample = {
+    'historical_incidents': [2.3],
+    'vulnerability_index': [45.0],
+    'exposure_score': [12.0],
+    'zone_population': [5000],
+    'infrastructure_importance': [8],
+    'proximity_to_hazard_km': [1.2]
+}
+sdf = pd.DataFrame(sample)
+
+# fused score
+fused = pipe.predict_proba(sdf[['historical_incidents','vulnerability_index','exposure_score']])[:, 1]
+
+# zone criticality
+proximity_inv = 1.0 / (sdf['proximity_to_hazard_km'] + 0.01)
+zone_raw = 0.5 * sdf['zone_population'] + 0.3 * sdf['infrastructure_importance'] + 0.2 * proximity_inv
+
+# wrap as DataFrame with same column name as used in training
+zone_raw_df = pd.DataFrame(zone_raw, columns=['zone_raw'])
+zone_crit = mms.transform(zone_raw_df).ravel()
+
+# final risk
+alpha = 0.6
+final = alpha * fused + (1 - alpha) * zone_crit
+
+print(f"fused_score={fused[0]:.4f}, zone_criticality={zone_crit[0]:.4f}, final_risk={final[0]:.4f}")
